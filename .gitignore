@@ -1,0 +1,9 @@
+*.exe
+*.o
+*.obj
+*.out
+*.log
+*.tmp
+bin/*
+!bin/.gitkeep
+.vscode/
