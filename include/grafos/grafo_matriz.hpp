@@ -32,6 +32,45 @@ private:
         return idx;
     }
 
+    // Auxiliar para detectar ciclos en grafo dirigido (0 = no visitado, 1 = en proceso, 2 = terminado)
+    bool dfsCicloDirigido(int u, ArregloDinamico<int>& estado) const {
+        estado[u] = 1;
+        int n = vertices.getTamano();
+        for (int v = 0; v < n; v++) {
+            if (existe_arista[u][v]) {
+                if (estado[v] == 1) {
+                    return true;
+                }
+                if (estado[v] == 0 && dfsCicloDirigido(v, estado)) {
+                    return true;
+                }
+            }
+        }
+        estado[u] = 2;
+        return false;
+    }
+
+    // Auxiliar para detectar ciclos en grafo no dirigido
+    bool dfsCicloNoDirigido(int u, int padre, ArregloDinamico<bool>& visitado) const {
+        visitado[u] = true;
+        int n = vertices.getTamano();
+        for (int v = 0; v < n; v++) {
+            if (existe_arista[u][v]) {
+                if (u == v) {
+                    return true; // Auto-bucle
+                }
+                if (!visitado[v]) {
+                    if (dfsCicloNoDirigido(v, u, visitado)) {
+                        return true;
+                    }
+                } else if (v != padre) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
 public:
     GrafoMatriz(bool dirigido = false)
         : es_dirigido(dirigido), total_aristas(0) {}
@@ -60,13 +99,11 @@ public:
         int n = vertices.getTamano();
         vertices.agregar(vertice);
 
-        // Agregar una nueva columna a cada fila existente
         for (int i = 0; i < n; i++) {
             existe_arista[i].agregar(false);
             pesos[i].agregar(P());
         }
 
-        // Crear la nueva fila de tamano n + 1
         ArregloDinamico<bool> nueva_fila_existe(n + 1, false);
         ArregloDinamico<P> nueva_fila_pesos(n + 1, P());
 
@@ -78,7 +115,6 @@ public:
         int idx = obtenerIndiceValido(vertice);
         int n = vertices.getTamano();
 
-        // Descontar aristas incidentes antes de eliminar
         for (int i = 0; i < n; i++) {
             if (existe_arista[idx][i]) {
                 total_aristas--;
@@ -88,13 +124,11 @@ public:
             }
         }
 
-        // Eliminar columna idx de todas las filas
         for (int i = 0; i < n; i++) {
             existe_arista[i].eliminarEn(idx);
             pesos[i].eliminarEn(idx);
         }
 
-        // Eliminar fila idx y el vertice
         existe_arista.eliminarEn(idx);
         pesos.eliminarEn(idx);
         vertices.eliminarEn(idx);
@@ -181,6 +215,117 @@ public:
             }
         }
         return grado;
+    }
+
+    // Recorrido en Anchura (BFS)
+    ListaEnlazada<T> recorridoBFS(const T& inicio) const {
+        int idx_inicio = obtenerIndiceValido(inicio);
+        int n = vertices.getTamano();
+
+        ArregloDinamico<bool> visitado(n, false);
+        ListaEnlazada<int> cola;
+        ListaEnlazada<T> resultado;
+
+        visitado[idx_inicio] = true;
+        cola.agregarFinal(idx_inicio);
+
+        while (!cola.estaVacia()) {
+            int u = cola.sacarInicio();
+            resultado.agregarFinal(vertices[u]);
+
+            for (int v = 0; v < n; v++) {
+                if (existe_arista[u][v] && !visitado[v]) {
+                    visitado[v] = true;
+                    cola.agregarFinal(v);
+                }
+            }
+        }
+
+        return resultado;
+    }
+
+    // Recorrido en Profundidad (DFS iterativo usando pila)
+    ListaEnlazada<T> recorridoDFS(const T& inicio) const {
+        int idx_inicio = obtenerIndiceValido(inicio);
+        int n = vertices.getTamano();
+
+        ArregloDinamico<bool> visitado(n, false);
+        ListaEnlazada<int> pila;
+        ListaEnlazada<T> resultado;
+
+        pila.agregarInicio(idx_inicio);
+
+        while (!pila.estaVacia()) {
+            int u = pila.sacarInicio();
+            if (!visitado[u]) {
+                visitado[u] = true;
+                resultado.agregarFinal(vertices[u]);
+
+                // Se apilan en orden inverso para visitar primero el vecino de menor indice
+                for (int v = n - 1; v >= 0; v--) {
+                    if (existe_arista[u][v] && !visitado[v]) {
+                        pila.agregarInicio(v);
+                    }
+                }
+            }
+        }
+
+        return resultado;
+    }
+
+    // Verifica si todos los vertices son alcanzables desde el primero (en dirigidos verifica conexidad debil)
+    bool esConexo() const {
+        int n = vertices.getTamano();
+        if (n <= 1) {
+            return true;
+        }
+
+        ArregloDinamico<bool> visitado(n, false);
+        ListaEnlazada<int> cola;
+
+        visitado[0] = true;
+        cola.agregarFinal(0);
+        int alcanzados = 1;
+
+        while (!cola.estaVacia()) {
+            int u = cola.sacarInicio();
+            for (int v = 0; v < n; v++) {
+                bool conectado = existe_arista[u][v] || (!es_dirigido ? false : existe_arista[v][u]);
+                if (conectado && !visitado[v]) {
+                    visitado[v] = true;
+                    cola.agregarFinal(v);
+                    alcanzados++;
+                }
+            }
+        }
+
+        return alcanzados == n;
+    }
+
+    // Detecta si existe al menos un ciclo en el grafo
+    bool tieneCiclo() const {
+        int n = vertices.getTamano();
+        if (n == 0) {
+            return false;
+        }
+
+        if (es_dirigido) {
+            ArregloDinamico<int> estado(n, 0);
+            for (int i = 0; i < n; i++) {
+                if (estado[i] == 0 && dfsCicloDirigido(i, estado)) {
+                    return true;
+                }
+            }
+        } else {
+            ArregloDinamico<bool> visitado(n, false);
+            for (int i = 0; i < n; i++) {
+                if (!visitado[i] && dfsCicloNoDirigido(i, -1, visitado)) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     void limpiar() {
