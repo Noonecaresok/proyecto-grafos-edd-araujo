@@ -2,6 +2,7 @@
 #define GRAFO_MATRIZ_HPP
 
 #include <iostream>
+#include <limits>
 #include <stdexcept>
 #include "arreglo_dinamico.hpp"
 #include "lista_enlazada.hpp"
@@ -69,6 +70,54 @@ private:
             }
         }
         return false;
+    }
+
+    // Ejecuta Dijkstra desde idx_origen y llena dist y previo
+    void ejecutarDijkstra(int idx_origen, ArregloDinamico<P>& dist, ArregloDinamico<int>& previo) const {
+        int n = vertices.getTamano();
+        const P INF = (std::numeric_limits<P>::max)();
+
+        dist = ArregloDinamico<P>(n, INF);
+        previo = ArregloDinamico<int>(n, -1);
+        ArregloDinamico<bool> visitado(n, false);
+
+        dist[idx_origen] = P(0);
+
+        for (int paso = 0; paso < n; paso++) {
+            int u = -1;
+            P mejor_dist = INF;
+
+            for (int i = 0; i < n; i++) {
+                if (!visitado[i] && dist[i] < mejor_dist) {
+                    mejor_dist = dist[i];
+                    u = i;
+                }
+            }
+
+            if (u == -1) {
+                break; // No quedan vertices alcanzables
+            }
+
+            visitado[u] = true;
+
+            for (int v = 0; v < n; v++) {
+                if (existe_arista[u][v] && !visitado[v]) {
+                    P peso_uv = pesos[u][v];
+                    if (peso_uv < P(0)) {
+                        throw std::invalid_argument("Dijkstra no admite aristas con peso negativo.");
+                    }
+                    // Prevencion de overflow antes de sumar
+                    if (dist[u] > INF - peso_uv) {
+                        throw std::overflow_error("Desbordamiento numerico al calcular distancia minima.");
+                    }
+                    P nueva_dist = dist[u] + peso_uv;
+                    if (nueva_dist < dist[v]) {
+                        dist[v] = nueva_dist;
+                        previo[v] = u;
+                    }
+                }
+            }
+        }
     }
 
 public:
@@ -261,7 +310,6 @@ public:
                 visitado[u] = true;
                 resultado.agregarFinal(vertices[u]);
 
-                // Se apilan en orden inverso para visitar primero el vecino de menor indice
                 for (int v = n - 1; v >= 0; v--) {
                     if (existe_arista[u][v] && !visitado[v]) {
                         pila.agregarInicio(v);
@@ -273,7 +321,49 @@ public:
         return resultado;
     }
 
-    // Verifica si todos los vertices son alcanzables desde el primero (en dirigidos verifica conexidad debil)
+    // Devuelve la secuencia de vertices del camino mas corto entre origen y destino (vacio si no hay camino)
+    ListaEnlazada<T> caminoMasCorto(const T& origen, const T& destino) const {
+        int idx_origen = obtenerIndiceValido(origen);
+        int idx_destino = obtenerIndiceValido(destino);
+
+        ArregloDinamico<P> dist;
+        ArregloDinamico<int> previo;
+        ejecutarDijkstra(idx_origen, dist, previo);
+
+        ListaEnlazada<T> ruta;
+        const P INF = (std::numeric_limits<P>::max)();
+
+        if (dist[idx_destino] == INF) {
+            return ruta; // No existe camino entre origen y destino
+        }
+
+        int actual = idx_destino;
+        while (actual != -1) {
+            ruta.agregarInicio(vertices[actual]);
+            actual = previo[actual];
+        }
+
+        return ruta;
+    }
+
+    // Devuelve el costo total del camino mas corto entre origen y destino
+    P distanciaMinima(const T& origen, const T& destino) const {
+        int idx_origen = obtenerIndiceValido(origen);
+        int idx_destino = obtenerIndiceValido(destino);
+
+        ArregloDinamico<P> dist;
+        ArregloDinamico<int> previo;
+        ejecutarDijkstra(idx_origen, dist, previo);
+
+        const P INF = (std::numeric_limits<P>::max)();
+        if (dist[idx_destino] == INF) {
+            throw std::runtime_error("No existe un camino entre los vertices indicados.");
+        }
+
+        return dist[idx_destino];
+    }
+
+    // Verifica si todos los vertices son alcanzables (en dirigidos verifica conexidad debil)
     bool esConexo() const {
         int n = vertices.getTamano();
         if (n <= 1) {
