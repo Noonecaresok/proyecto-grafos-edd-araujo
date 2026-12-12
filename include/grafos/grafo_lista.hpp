@@ -2,6 +2,7 @@
 #define GRAFO_LISTA_HPP
 
 #include <iostream>
+#include <limits>
 #include <stdexcept>
 #include "arreglo_dinamico.hpp"
 #include "lista_enlazada.hpp"
@@ -54,6 +55,93 @@ private:
         }
     }
 
+    // Auxiliar para detectar ciclos en grafo dirigido (0 = no visitado, 1 = en proceso, 2 = terminado)
+    bool dfsCicloDirigido(int u, ArregloDinamico<int>& estado) const {
+        estado[u] = 1;
+        const ListaEnlazada<Arista>& lista = adyacencias[u];
+        for (int i = 0; i < lista.getTamano(); i++) {
+            int v = lista.obtener(i).destino;
+            if (estado[v] == 1) {
+                return true;
+            }
+            if (estado[v] == 0 && dfsCicloDirigido(v, estado)) {
+                return true;
+            }
+        }
+        estado[u] = 2;
+        return false;
+    }
+
+    // Auxiliar para detectar ciclos en grafo no dirigido
+    bool dfsCicloNoDirigido(int u, int padre, ArregloDinamico<bool>& visitado) const {
+        visitado[u] = true;
+        const ListaEnlazada<Arista>& lista = adyacencias[u];
+        for (int i = 0; i < lista.getTamano(); i++) {
+            int v = lista.obtener(i).destino;
+            if (u == v) {
+                return true; // Auto-bucle
+            }
+            if (!visitado[v]) {
+                if (dfsCicloNoDirigido(v, u, visitado)) {
+                    return true;
+                }
+            } else if (v != padre) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // Ejecuta Dijkstra desde idx_origen y llena dist y previo
+    void ejecutarDijkstra(int idx_origen, ArregloDinamico<P>& dist, ArregloDinamico<int>& previo) const {
+        int n = vertices.getTamano();
+        const P INF = (std::numeric_limits<P>::max)();
+
+        dist = ArregloDinamico<P>(n, INF);
+        previo = ArregloDinamico<int>(n, -1);
+        ArregloDinamico<bool> visitado(n, false);
+
+        dist[idx_origen] = P(0);
+
+        for (int paso = 0; paso < n; paso++) {
+            int u = -1;
+            P mejor_dist = INF;
+
+            for (int i = 0; i < n; i++) {
+                if (!visitado[i] && dist[i] < mejor_dist) {
+                    mejor_dist = dist[i];
+                    u = i;
+                }
+            }
+
+            if (u == -1) {
+                break; // No quedan vertices alcanzables
+            }
+
+            visitado[u] = true;
+
+            const ListaEnlazada<Arista>& lista = adyacencias[u];
+            for (int i = 0; i < lista.getTamano(); i++) {
+                Arista arista = lista.obtener(i);
+                int v = arista.destino;
+                if (!visitado[v]) {
+                    if (arista.peso < P(0)) {
+                        throw std::invalid_argument("Dijkstra no admite aristas con peso negativo.");
+                    }
+                    // Prevencion de overflow antes de sumar
+                    if (dist[u] > INF - arista.peso) {
+                        throw std::overflow_error("Desbordamiento numerico al calcular distancia minima.");
+                    }
+                    P nueva_dist = dist[u] + arista.peso;
+                    if (nueva_dist < dist[v]) {
+                        dist[v] = nueva_dist;
+                        previo[v] = u;
+                    }
+                }
+            }
+        }
+    }
+
 public:
     GrafoLista(bool dirigido = false)
         : es_dirigido(dirigido), total_aristas(0) {}
@@ -86,10 +174,8 @@ public:
         int idx = obtenerIndiceValido(vertice);
         int n = vertices.getTamano();
 
-        // Descontar aristas salientes de idx
         total_aristas -= adyacencias[idx].getTamano();
 
-        // Eliminar aristas que apuntaban hacia idx y ajustar indices mayores a idx
         for (int i = 0; i < n; i++) {
             if (i == idx) {
                 continue;
@@ -118,7 +204,6 @@ public:
 
         int pos = buscarAristaEnLista(u, v);
         if (pos != -1) {
-            // Si ya existe, actualizar peso
             adyacencias[u].obtener(pos).peso = peso;
         } else {
             adyacencias[u].agregarFinal(Arista(v, peso));
@@ -192,6 +277,163 @@ public:
             }
         }
         return grado;
+    }
+
+    // Recorrido en Anchura (BFS)
+    ListaEnlazada<T> recorridoBFS(const T& inicio) const {
+        int idx_inicio = obtenerIndiceValido(inicio);
+        int n = vertices.getTamano();
+
+        ArregloDinamico<bool> visitado(n, false);
+        ListaEnlazada<int> cola;
+        ListaEnlazada<T> resultado;
+
+        visitado[idx_inicio] = true;
+        cola.agregarFinal(idx_inicio);
+
+        while (!cola.estaVacia()) {
+            int u = cola.sacarInicio();
+            resultado.agregarFinal(vertices[u]);
+
+            const ListaEnlazada<Arista>& lista = adyacencias[u];
+            for (int i = 0; i < lista.getTamano(); i++) {
+                int v = lista.obtener(i).destino;
+                if (!visitado[v]) {
+                    visitado[v] = true;
+                    cola.agregarFinal(v);
+                }
+            }
+        }
+
+        return resultado;
+    }
+
+    // Recorrido en Profundidad (DFS iterativo usando pila)
+    ListaEnlazada<T> recorridoDFS(const T& inicio) const {
+        int idx_inicio = obtenerIndiceValido(inicio);
+        int n = vertices.getTamano();
+
+        ArregloDinamico<bool> visitado(n, false);
+        ListaEnlazada<int> pila;
+        ListaEnlazada<T> resultado;
+
+        pila.agregarInicio(idx_inicio);
+
+        while (!pila.estaVacia()) {
+            int u = pila.sacarInicio();
+            if (!visitado[u]) {
+                visitado[u] = true;
+                resultado.agregarFinal(vertices[u]);
+
+                const ListaEnlazada<Arista>& lista = adyacencias[u];
+                for (int i = lista.getTamano() - 1; i >= 0; i--) {
+                    int v = lista.obtener(i).destino;
+                    if (!visitado[v]) {
+                        pila.agregarInicio(v);
+                    }
+                }
+            }
+        }
+
+        return resultado;
+    }
+
+    // Devuelve la secuencia de vertices del camino mas corto entre origen y destino (vacio si no hay camino)
+    ListaEnlazada<T> caminoMasCorto(const T& origen, const T& destino) const {
+        int idx_origen = obtenerIndiceValido(origen);
+        int idx_destino = obtenerIndiceValido(destino);
+
+        ArregloDinamico<P> dist;
+        ArregloDinamico<int> previo;
+        ejecutarDijkstra(idx_origen, dist, previo);
+
+        ListaEnlazada<T> ruta;
+        const P INF = (std::numeric_limits<P>::max)();
+
+        if (dist[idx_destino] == INF) {
+            return ruta; // No existe camino entre origen y destino
+        }
+
+        int actual = idx_destino;
+        while (actual != -1) {
+            ruta.agregarInicio(vertices[actual]);
+            actual = previo[actual];
+        }
+
+        return ruta;
+    }
+
+    // Devuelve el costo total del camino mas corto entre origen y destino
+    P distanciaMinima(const T& origen, const T& destino) const {
+        int idx_origen = obtenerIndiceValido(origen);
+        int idx_destino = obtenerIndiceValido(destino);
+
+        ArregloDinamico<P> dist;
+        ArregloDinamico<int> previo;
+        ejecutarDijkstra(idx_origen, dist, previo);
+
+        const P INF = (std::numeric_limits<P>::max)();
+        if (dist[idx_destino] == INF) {
+            throw std::runtime_error("No existe un camino entre los vertices indicados.");
+        }
+
+        return dist[idx_destino];
+    }
+
+    // Verifica si todos los vertices son alcanzables (en dirigidos verifica conexidad debil)
+    bool esConexo() const {
+        int n = vertices.getTamano();
+        if (n <= 1) {
+            return true;
+        }
+
+        ArregloDinamico<bool> visitado(n, false);
+        ListaEnlazada<int> cola;
+
+        visitado[0] = true;
+        cola.agregarFinal(0);
+        int alcanzados = 1;
+
+        while (!cola.estaVacia()) {
+            int u = cola.sacarInicio();
+            for (int v = 0; v < n; v++) {
+                bool conectado = (buscarAristaEnLista(u, v) != -1) ||
+                                 (es_dirigido && buscarAristaEnLista(v, u) != -1);
+                if (conectado && !visitado[v]) {
+                    visitado[v] = true;
+                    cola.agregarFinal(v);
+                    alcanzados++;
+                }
+            }
+        }
+
+        return alcanzados == n;
+    }
+
+    // Detecta si existe al menos un ciclo en el grafo
+    bool tieneCiclo() const {
+        int n = vertices.getTamano();
+        if (n == 0) {
+            return false;
+        }
+
+        if (es_dirigido) {
+            ArregloDinamico<int> estado(n, 0);
+            for (int i = 0; i < n; i++) {
+                if (estado[i] == 0 && dfsCicloDirigido(i, estado)) {
+                    return true;
+                }
+            }
+        } else {
+            ArregloDinamico<bool> visitado(n, false);
+            for (int i = 0; i < n; i++) {
+                if (!visitado[i] && dfsCicloNoDirigido(i, -1, visitado)) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     void limpiar() {
